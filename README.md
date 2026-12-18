@@ -108,7 +108,7 @@ VulnScan/
 
 1. Clone the repository
 
-git clone YOUR_GITHUB_REPOSITORY_URL
+git clone 
 
 2. Enter the project directory
 
