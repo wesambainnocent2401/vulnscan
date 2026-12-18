@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+verify.json
+scan_log.txt
+app_old.py
+app_stage*.py
+index_stage*.html

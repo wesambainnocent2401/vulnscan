@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VulnScan - Website Security Scanner</title>
+<style>
+:root{--bg:#0b1220;--card:#141d30;--text:#e6edf7;--muted:#93a4bf;--line:#243049;--accent:#3b82f6;
+--critical:#ef4444;--high:#f97316;--medium:#eab308;--low:#22c55e}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
+.wrap{max-width:760px;margin:0 auto;padding:16px}
+h1{font-size:1.5rem;margin:8px 0}
+.sub{color:var(--muted);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+input{width:100%;padding:12px;border-radius:8px;border:1px solid var(--line);background:#0b1220;color:var(--text);font-size:1rem}
+button{padding:12px 16px;border:0;border-radius:8px;background:var(--accent);color:#fff;font-size:1rem;cursor:pointer;margin-top:10px}
+.token{word-break:break-all;background:#0b1220;padding:10px;border-radius:8px;border:1px dashed var(--line);font-family:monospace}
+.score{font-size:2rem;font-weight:700;margin:6px 0}
+.badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:.75rem;font-weight:700;color:#000;text-transform:uppercase}
+.critical{background:var(--critical)}.high{background:var(--high)}.medium{background:var(--medium)}.low{background:var(--low)}
+.f h3{margin:6px 0}
+.lbl{color:var(--muted);font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;margin-top:8px}
+.hidden{display:none}
+.msg{color:var(--muted)}
+.stats span{margin-right:12px}
+@media print{
+  body{background:#fff;color:#000}
+  .card{background:#fff;border-color:#999;break-inside:avoid}
+  .noprint{display:none}
+  .lbl,.sub,.msg{color:#444}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>VulnScan</h1>
+  <p class="sub">Check your own website for security weaknesses. Only sites you own can be scanned.</p>
+
+  <div class="card noprint">
+    <input id="url" placeholder="yoursite.vercel.app" autocapitalize="none" autocorrect="off">
+    <button id="scanBtn">Scan my site</button>
+    <p id="status" class="msg"></p>
+  </div>
+
+  <div id="verify" class="card noprint hidden">
+    <h3>Prove you own this site</h3>
+    <p>1. Create a file named <b>vulnscan-verify.txt</b> in the root of your site.<br>
+       2. Put only this code inside it:</p>
+    <div class="token" id="token"></div>
+    <p>3. Deploy the site, then tap Verify.</p>
+    <button id="verifyBtn">Verify and scan</button>
+  </div>
+
+  <div id="report" class="hidden">
+    <div class="card">
+      <div class="msg" id="repTarget"></div>
+      <div class="score" id="repScore"></div>
+      <div class="stats" id="repStats"></div>
+    </div>
+    <div id="findings"></div>
+    <p class="msg">This report comes from automated checks and does not replace a full security audit. Fix critical and high issues first.</p>
+    <button class="noprint" id="pdfBtn">Download PDF report</button>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const ORDER = ["critical", "high", "medium", "low"];
+let currentUrl = "";
+
+function esc(s) {
+  const d = document.createElement("div");
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+function clean(u) {
+  return u.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+}
+
+async function api(path) {
+  const r = await fetch(path);
+  let data = {};
+  try { data = await r.json(); } catch (e) {}
+  return { ok: r.ok, status: r.status, data: data };
+}
+
+async function startScan() {
+  currentUrl = clean($("url").value);
+  if (!currentUrl) {
+    $("status").textContent = "Enter your site address first.";
+    return;
+  }
+  $("status").textContent = "Scanning, please wait...";
+  $("verify").classList.add("hidden");
+  $("report").classList.add("hidden");
+  const q = encodeURIComponent(currentUrl);
+  const res = await api("/scan?url=" + q);
+  if (res.ok) { showReport(res.data); return; }
+  if (res.status === 403) {
+    const s = await api("/verify/start?url=" + q);
+    $("token").textContent = s.data.token || "";
+    $("verify").classList.remove("hidden");
+    $("status").textContent = "Ownership not verified yet.";
+    return;
+  }
+  $("status").textContent = res.data.error || "Something went wrong.";
+}
+
+async function verifyNow() {
+  const q = encodeURIComponent(currentUrl);
+  $("status").textContent = "Checking your file...";
+  const v = await api("/verify/check?url=" + q);
+  if (!v.data.verified) {
+    $("status").textContent = v.data.hint || v.data.error || "Not verified.";
+    return;
+  }
+  $("verify").classList.add("hidden");
+  startScan();
+}
+
+function showReport(d) {
+  $("status").textContent = "";
+  $("report").classList.remove("hidden");
+  $("repTarget").textContent = "Target: " + d.target + "  |  " + new Date().toLocaleString();
+  $("repScore").textContent = "Security score: " + d.score + "/100";
+  const counts = { critical: 0, high: 0, medium: 0, low: 0 };
+  d.findings.forEach(f => { counts[f.risk]++; });
+  $("repStats").innerHTML = ORDER.map(k =>
+    "<span><span class='badge " + k + "'>" + k + "</span> " + counts[k] + "</span>").join("");
+  const box = $("findings");
+  box.innerHTML = "";
+  if (!d.findings.length) {
+    box.innerHTML = "<div class='card'>No issues found by these checks. Good work.</div>";
+  }
+  d.findings.forEach(f => {
+    const c = document.createElement("div");
+    c.className = "card f";
+    c.innerHTML =
+      "<span class='badge " + esc(f.risk) + "'>" + esc(f.risk) + "</span>" +
+      "<h3>" + esc(f.title) + "</h3>" +
+      (f.owasp ? "<div class='msg'>OWASP category: " + esc(f.owasp) + "</div>" : "") +
+      "<div class='lbl'>How attackers can abuse it</div><div>" + esc(f.attack) + "</div>" +
+      "<div class='lbl'>How to fix it</div><div>" + esc(f.fix) + "</div>";
+    box.appendChild(c);
+  });
+}
+
+$("scanBtn").onclick = startScan;
+$("verifyBtn").onclick = verifyNow;
+$("pdfBtn").onclick = () => window.print();
+</script>
+</body>
+</html>
