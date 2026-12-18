@@ -1,4 +1,4 @@
-import socket, ssl, time, uuid
+import socket, ssl, time, uuid, ipaddress
 from urllib.parse import urlparse
 import requests
 from flask import Flask, request, jsonify
@@ -280,6 +280,7 @@ LOG_FILE = "scan_log.txt"
 MAX_SCANS = 5
 WINDOW = 3600
 LOCAL = ("127.0.0.1", "localhost")
+DEPLOYED = bool(os.environ.get("RENDER"))
 hits = {}
 
 def load_db():
@@ -294,30 +295,51 @@ def save_db(db):
 
 def log(action, host, result):
     line = (datetime.now().strftime("%Y-%m-%d %H:%M:%S") + " | " +
-            str(request.remote_addr) + " | " + action + " | " +
+            client_ip() + " | " + action + " | " +
             host + " | " + result + "\n")
     with open(LOG_FILE, "a") as f:
         f.write(line)
+    print(line.strip(), flush=True)
+
+def client_ip():
+    fwd = request.headers.get("X-Forwarded-For", "")
+    return fwd.split(",")[0].strip() if fwd else str(request.remote_addr)
 
 def rate_limited():
-    ip = str(request.remote_addr)
     now = time.time()
-    recent = [t for t in hits.get(ip, []) if now - t < WINDOW]
-    if len(recent) >= MAX_SCANS:
-        hits[ip] = recent
-        return True
-    recent.append(now)
-    hits[ip] = recent
+    keys = ((client_ip(), MAX_SCANS), ("__all__", 60))
+    for key, cap in keys:
+        recent = [t for t in hits.get(key, []) if now - t < WINDOW]
+        hits[key] = recent
+        if len(recent) >= cap:
+            return True
+    for key, cap in keys:
+        hits[key].append(now)
     return False
 
 def is_verified(host):
-    if host in LOCAL:
+    if host in LOCAL and not DEPLOYED:
         return True
     return load_db().get(host, {}).get("verified", False)
 
+def public_host(host):
+    if host in LOCAL and not DEPLOYED:
+        return True
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except Exception:
+        return False
+    for info in infos:
+        if not ipaddress.ip_address(info[4][0].split("%")[0]).is_global:
+            return False
+    return True
+
 def clean_host(param):
     host = get_host(request.args.get(param, ""))
-    return host.lower() if host else None
+    host = host.lower() if host else None
+    if host and not public_host(host):
+        return None
+    return host
 
 @app.route("/")
 def home():
@@ -327,7 +349,7 @@ def home():
 def verify_start():
     host = clean_host("url")
     if not host:
-        return jsonify({"error": "Provide ?url=yoursite.com"}), 400
+        return jsonify({"error": "Provide a valid public site address"}), 400
     db = load_db()
     if host not in db:
         db[host] = {"token": secrets.token_hex(16), "verified": False}
@@ -342,7 +364,7 @@ def verify_start():
 def verify_check():
     host = clean_host("url")
     if not host:
-        return jsonify({"error": "Provide ?url=yoursite.com"}), 400
+        return jsonify({"error": "Provide a valid public site address"}), 400
     db = load_db()
     if host not in db:
         return jsonify({"error": "Run /verify/start?url=" + host + " first"}), 400
@@ -360,7 +382,7 @@ def verify_check():
 def scan():
     host = clean_host("url")
     if not host:
-        return jsonify({"error": "Provide ?url=yoursite.com"}), 400
+        return jsonify({"error": "Provide a valid public site address"}), 400
     if not is_verified(host):
         log("scan", host, "blocked-not-verified")
         return jsonify({"error": "Ownership not verified.",
@@ -377,7 +399,7 @@ def scan():
 def ports():
     host = clean_host("host")
     if not host:
-        return jsonify({"error": "Provide ?host=127.0.0.1"}), 400
+        return jsonify({"error": "Provide a valid public site address"}), 400
     if not is_verified(host):
         log("ports", host, "blocked-not-verified")
         return jsonify({"error": "Ownership not verified.",
