@@ -1,443 +1,878 @@
-import socket, ssl, time, uuid, ipaddress
+import ipaddress
+import json
+import logging
+import os
+import re
+import secrets
+import socket
+import ssl
+import tempfile
+import time
+from datetime import datetime, timezone
 from urllib.parse import urlparse
+
 import requests
-from flask import Flask, request, jsonify
+from flask import Flask, jsonify, request
+from werkzeug.middleware.proxy_fix import ProxyFix
 
-app = Flask(__name__)
 
-UA = {"User-Agent": "VulnScan-Student-Project"}
-PENALTY = {"critical": 25, "high": 15, "medium": 8, "low": 3}
+# ------------------------------------------------------------
+# VulnScan
+# Defensive security checks for websites whose ownership has
+# been verified by placing a one-time file on the website.
+# ------------------------------------------------------------
+
+app = Flask(__name__, static_folder="static")
+app.config["JSON_SORT_KEYS"] = False
+
+# Render normally runs behind one trusted reverse proxy.
+# If you deploy somewhere else, review this setting first.
+if os.environ.get("RENDER"):
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
+USER_AGENT = "VulnScan-Student/2.0 (authorized defensive checks)"
+REQUEST_TIMEOUT = (5, 10)  # connect timeout, read timeout
+MAX_SCANS_PER_HOUR = 5
+MAX_GLOBAL_SCANS_PER_HOUR = 60
+RATE_WINDOW = 3600
+
+DB_FILE = os.environ.get("VULNSCAN_DB", "verify.json")
+LOG_FILE = os.environ.get("VULNSCAN_LOG", "scan_log.txt")
+
+PENALTY = {
+    "critical": 25,
+    "high": 15,
+    "medium": 8,
+    "low": 3,
+}
 ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 
-# ---------- Knowledge cards: what, how attackers abuse it, fix ----------
+# Each check has a stable ID so repeated observations can be combined.
 CARDS = {
-    "hsts": ("HSTS header missing", "medium",
-        "Without HSTS, an attacker on the same network (like public Wi-Fi) can push a visitor onto the unencrypted version of the site and read or change their data.",
-        "Add the header: Strict-Transport-Security: max-age=31536000; includeSubDomains"),
-    "csp": ("Content-Security-Policy missing", "medium",
-        "Without CSP, if an attacker manages to inject a script into a page (XSS), the browser runs it freely and it can steal sessions or data.",
-        "Add a Content-Security-Policy header that only allows scripts from your own domain."),
-    "xfo": ("Clickjacking protection missing", "low",
-        "An attacker can load your site invisibly inside their own page and trick users into clicking buttons they cannot see.",
-        "Add X-Frame-Options: DENY (or use CSP frame-ancestors)."),
-    "xcto": ("X-Content-Type-Options missing", "low",
-        "Browsers may guess file types, which can let an attacker's uploaded file run as a script.",
-        "Add X-Content-Type-Options: nosniff"),
-    "refpol": ("Referrer-Policy missing", "low",
-        "Full page URLs, which may hold tokens or private info, can leak to other sites when users click links.",
-        "Add Referrer-Policy: strict-origin-when-cross-origin"),
-    "leak": ("Server technology/version is exposed", "low",
-        "Attackers read the version and search for known bugs in that exact software.",
-        "Hide or remove the Server and X-Powered-By headers in your server settings."),
-    "noredirect": ("HTTP does not redirect to HTTPS", "high",
-        "Users who type the plain http address stay on an unencrypted connection, so attackers on the network can read passwords and cookies.",
-        "Set up a permanent redirect from HTTP to HTTPS on your host."),
-    "nohttps": ("HTTPS not working", "critical",
-        "All traffic travels unencrypted, so anyone between the user and the server can read or alter it.",
-        "Install a valid SSL certificate (free from Let's Encrypt) and serve the site over HTTPS."),
-    "badcert": ("SSL certificate invalid", "high",
-        "Browsers show warnings, and users get used to clicking past them, which attackers can exploit with fake sites.",
-        "Renew or reinstall a valid certificate that matches your domain."),
-    "certsoon": ("SSL certificate expires soon", "medium",
-        "Once it expires, browsers block the site and users learn to ignore security warnings.",
-        "Renew the certificate now and turn on auto-renewal."),
+    "hsts": {
+        "title": "HSTS header missing",
+        "risk": "medium",
+        "attack": "Without HSTS, browsers may accept an unencrypted connection before they have learned the site's HTTPS policy.",
+        "fix": "After confirming HTTPS works across the whole site, add Strict-Transport-Security with an appropriate max-age.",
+    },
+    "csp": {
+        "title": "Content-Security-Policy missing",
+        "risk": "medium",
+        "attack": "A Content Security Policy can reduce the impact of some content-injection problems by restricting where browser resources may load from.",
+        "fix": "Create and test a Content-Security-Policy that permits only the resources your application needs.",
+    },
+    "xfo": {
+        "title": "Clickjacking protection missing",
+        "risk": "low",
+        "attack": "Without framing restrictions, another website may be able to embed pages in a frame and attempt deceptive user-interface interactions.",
+        "fix": "Use CSP frame-ancestors. X-Frame-Options can also be retained for older browser compatibility.",
+    },
+    "xcto": {
+        "title": "X-Content-Type-Options missing",
+        "risk": "low",
+        "attack": "Without nosniff, some browsers may interpret certain responses differently from the declared content type.",
+        "fix": "Add X-Content-Type-Options: nosniff.",
+    },
+    "refpol": {
+        "title": "Referrer-Policy missing",
+        "risk": "low",
+        "attack": "A permissive referrer policy can disclose URL information to other websites when visitors follow links.",
+        "fix": "Set Referrer-Policy: strict-origin-when-cross-origin, or a stricter policy appropriate to the site.",
+    },
+    "leak": {
+        "title": "Server technology information disclosed",
+        "risk": "low",
+        "attack": "Detailed server banners can help someone identify software versions and research relevant weaknesses.",
+        "fix": "Remove unnecessary version details from Server and X-Powered-By response headers.",
+    },
+    "cookie_secure": {
+        "title": "Cookie missing Secure flag",
+        "risk": "medium",
+        "attack": "A cookie without Secure may be sent over an unencrypted HTTP connection in situations where the browser sends that cookie.",
+        "fix": "Set the Secure attribute on cookies that should only travel over HTTPS.",
+    },
+    "cookie_httponly": {
+        "title": "Cookie missing HttpOnly flag",
+        "risk": "medium",
+        "attack": "A cookie without HttpOnly may be readable by page scripts, increasing the impact of a successful script-injection issue.",
+        "fix": "Set HttpOnly on session cookies that do not need to be accessed by JavaScript.",
+    },
+    "cookie_samesite": {
+        "title": "Cookie missing SameSite attribute",
+        "risk": "low",
+        "attack": "SameSite helps control when browsers attach cookies to cross-site requests and can reduce some cross-site request risks.",
+        "fix": "Set SameSite=Lax or Strict where compatible with the application's login and navigation flows.",
+    },
+    "cors": {
+        "title": "Wildcard CORS origin observed",
+        "risk": "low",
+        "attack": "A wildcard Access-Control-Allow-Origin response allows browser scripts from any origin to read responses that do not require credentials. This is not automatically a data exposure.",
+        "fix": "If cross-origin access is needed, allow only the specific trusted origins required by the application.",
+    },
 }
 
-PORT_CARDS = {
-    21: ("FTP", "high",
-        "FTP sends passwords in plain text, and attackers on the network can read them or guess logins.",
-        "Disable FTP, or use SFTP instead and block port 21 in the firewall."),
-    22: ("SSH", "medium",
-        "Attackers constantly try password guessing (brute force) against SSH from the internet.",
-        "Use key-based login, disable password login, and limit access by IP."),
-    23: ("Telnet", "critical",
-        "Telnet has no encryption, so anyone can capture the login and take over the machine.",
-        "Disable Telnet and use SSH."),
-    445: ("SMB", "high",
-        "SMB file sharing exposed to the internet has been used by ransomware and worms.",
-        "Block port 445 from the internet and keep systems patched."),
-    3306: ("MySQL database", "high",
-        "A database open to the internet can be attacked with password guessing or unpatched bugs.",
-        "Close the port in the firewall and allow only your app server."),
-    3389: ("Remote Desktop", "high",
-        "Exposed Remote Desktop is a top target for password attacks and ransomware.",
-        "Put it behind a VPN and enable multi-factor login."),
-    5432: ("PostgreSQL database", "high",
-        "A database open to the internet can be attacked with password guessing or unpatched bugs.",
-        "Close the port in the firewall and allow only your app server."),
-    6379: ("Redis", "high",
-        "Redis often has no password by default, so anyone who connects can read or change data.",
-        "Bind to localhost only and set a strong password."),
-    8080: ("Alternate web port", "low",
-        "Test or admin tools are often left running here, and they are usually less protected.",
-        "Close it if unused, or protect it with login and HTTPS."),
-    27017: ("MongoDB", "high",
-        "Open MongoDB servers without a password have been wiped and held for ransom.",
-        "Enable authentication and block the port from the internet."),
-}
 
-EXPOSED = {
-    "/.env": ("Environment file exposed", "critical",
-        "These files hold passwords, database logins and API keys. An attacker who downloads it can log in to your services directly.",
-        "Delete it from the public folder, block dotfiles in the server, and change every secret that was inside.",
-        lambda ct, t: "html" not in ct and "=" in t),
-    "/.git/config": ("Git repository exposed", "critical",
-        "Attackers can download your whole source code and history, then hunt for passwords and weaknesses at their leisure.",
-        "Block access to the .git folder on the server and never deploy it to the public folder.",
-        lambda ct, t: "[core]" in t),
-    "/backup.zip": ("Backup file exposed", "high",
-        "Backups contain full copies of site code or data, and attackers find them with simple guessing.",
-        "Remove backups from the web folder and store them privately.",
-        lambda ct, t: "html" not in ct),
-    "/backup.sql": ("Database backup exposed", "critical",
-        "A database dump can contain every user's details and password hashes.",
-        "Remove it from the web folder immediately and treat the data as leaked.",
-        lambda ct, t: "html" not in ct),
-    "/database.sql": ("Database backup exposed", "critical",
-        "A database dump can contain every user's details and password hashes.",
-        "Remove it from the web folder immediately and treat the data as leaked.",
-        lambda ct, t: "html" not in ct),
-    "/phpinfo.php": ("PHP info page exposed", "medium",
-        "It reveals server versions, paths and settings that help attackers plan targeted attacks.",
-        "Delete the file from the live server.",
-        lambda ct, t: "PHP Version" in t),
-    "/admin": ("Admin page publicly reachable", "low",
-        "A public admin login invites constant password guessing.",
-        "Restrict it by IP, use strong passwords with multi-factor login, or move it to a hard-to-guess path.",
-        lambda ct, t: "html" in ct),
-}
+# ------------------------------------------------------------
+# Logging
+# ------------------------------------------------------------
 
-CARDS.update({
-    "cookie": ("Cookie missing security flags", "medium",
-        "Without Secure and HttpOnly, a cookie can travel over unencrypted connections or be read by injected scripts, which lets attackers steal a logged-in session.",
-        "Set cookies with Secure, HttpOnly and SameSite=Lax (or Strict)."),
-    "cors": ("CORS allows any website", "low",
-        "With a wildcard origin, any website can read this site's responses from a visitor's browser. This matters if the site ever returns private data.",
-        "Allow only the specific origins you trust instead of *."),
-    "tls": ("Outdated TLS version accepted", "high",
-        "TLS 1.0 and 1.1 have known weaknesses, and an attacker who can intercept traffic may downgrade the connection and decrypt it.",
-        "Disable TLS 1.0 and 1.1 and allow only TLS 1.2 and 1.3."),
-})
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(message)s",
+)
+logger = logging.getLogger("vulnscan")
 
-def owasp_for(title):
-    t = title.lower()
-    if "admin" in t:
-        return "Broken Access Control"
-    if any(k in t for k in ("https", "ssl", "tls", "certificate", "hsts")):
-        return "Cryptographic Failures"
-    return "Security Misconfiguration"
 
-# ---------- Helpers ----------
-def add(findings, key, extra=""):
-    title, risk, attack, fix = CARDS[key]
-    findings.append({"title": title + extra, "risk": risk,
-                     "attack": attack, "fix": fix})
+def client_ip():
+    """Use the address supplied by Flask/Werkzeug after proxy handling."""
+    return request.remote_addr or "unknown"
 
-def get_host(raw):
-    raw = raw.strip()
-    if not raw.startswith("http"):
-        raw = "https://" + raw
-    return urlparse(raw).hostname
+
+def log_event(action, host, result):
+    # Avoid writing verification tokens or response bodies to the log.
+    logger.info(
+        "%s | client=%s | host=%s | result=%s",
+        action,
+        client_ip(),
+        host or "-",
+        result,
+    )
+
+
+# ------------------------------------------------------------
+# Ownership database
+# ------------------------------------------------------------
+
+def load_db():
+    try:
+        with open(DB_FILE, "r", encoding="utf-8") as file:
+            data = json.load(file)
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except (json.JSONDecodeError, OSError) as error:
+        logger.error("Could not read verification database: %s", error)
+        return {}
+
+
+def save_db(data):
+    """Write atomically so an interrupted write does not corrupt the file."""
+    folder = os.path.dirname(os.path.abspath(DB_FILE))
+    os.makedirs(folder, exist_ok=True)
+
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=folder,
+            delete=False,
+        ) as temp_file:
+            json.dump(data, temp_file, indent=2)
+            temp_path = temp_file.name
+
+        os.replace(temp_path, DB_FILE)
+    except OSError:
+        if temp_path and os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
+        raise
+
+
+def is_verified(host):
+    record = load_db().get(host, {})
+    return isinstance(record, dict) and record.get("verified") is True
+
+
+# ------------------------------------------------------------
+# URL and DNS validation
+# ------------------------------------------------------------
+
+HOST_PATTERN = re.compile(r"^[a-z0-9.-]+$")
+
+
+def parse_host(value):
+    """Accept a hostname or HTTP(S) URL; reject credentials and odd ports."""
+    if not isinstance(value, str):
+        return None
+
+    value = value.strip()
+    if not value or len(value) > 2048:
+        return None
+
+    candidate = value if "://" in value else "https://" + value
+
+    try:
+        parsed = urlparse(candidate)
+        if parsed.scheme.lower() not in ("http", "https"):
+            return None
+        if parsed.username or parsed.password:
+            return None
+        if parsed.port not in (None, 80, 443):
+            return None
+
+        host = parsed.hostname
+        if not host:
+            return None
+
+        host = host.rstrip(".").encode("idna").decode("ascii").lower()
+
+        # This project currently accepts DNS hostnames, not raw IP addresses.
+        if len(host) > 253 or not HOST_PATTERN.fullmatch(host):
+            return None
+        if ".." in host or host.startswith(".") or host.endswith("."):
+            return None
+        if any(not label or len(label) > 63 for label in host.split(".")):
+            return None
+
+        return host
+    except (ValueError, UnicodeError):
+        return None
+
+
+def public_host(host):
+    """
+    Reject private, loopback, link-local, reserved and non-global DNS answers.
+
+    Note: DNS validation alone is not a complete defence against DNS rebinding.
+    For a public production scanner, pin the validated address at connection
+    time using a carefully tested transport adapter or an outbound proxy.
+    """
+    try:
+        results = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except (socket.gaierror, OSError):
+        return False
+
+    addresses = set()
+    for result in results:
+        try:
+            address = ipaddress.ip_address(result[4][0].split("%")[0])
+        except ValueError:
+            return False
+
+        if not address.is_global:
+            return False
+        addresses.add(str(address))
+
+    return bool(addresses)
+
+
+def clean_host(parameter="url"):
+    host = parse_host(request.args.get(parameter, ""))
+    if not host or not public_host(host):
+        return None
+    return host
+
+
+# ------------------------------------------------------------
+# Rate limiting
+# ------------------------------------------------------------
+
+rate_hits = {}
+
+
+def rate_limited():
+    """Simple in-process limit; use Redis/database for multi-worker production."""
+    now = time.time()
+    ip_key = client_ip()
+    limits = (
+        (ip_key, MAX_SCANS_PER_HOUR),
+        ("__all__", MAX_GLOBAL_SCANS_PER_HOUR),
+    )
+
+    for key, limit in limits:
+        recent = [
+            stamp for stamp in rate_hits.get(key, [])
+            if now - stamp < RATE_WINDOW
+        ]
+        rate_hits[key] = recent
+        if len(recent) >= limit:
+            return True
+
+    for key, _ in limits:
+        rate_hits.setdefault(key, []).append(now)
+
+    return False
+
+
+# ------------------------------------------------------------
+# HTTP helpers
+# ------------------------------------------------------------
+
+def new_session():
+    session = requests.Session()
+    session.headers.update({"User-Agent": USER_AGENT})
+    # Do not inherit proxy settings from an untrusted process environment.
+    session.trust_env = False
+    return session
+
+
+def request_once(session, url):
+    """
+    Make one HTTPS/HTTP request without following redirects.
+    Redirect targets are deliberately not fetched automatically.
+    """
+    response = session.get(
+        url,
+        timeout=REQUEST_TIMEOUT,
+        allow_redirects=False,
+        stream=True,
+        verify=True,
+    )
+    return response
+
+
+def fetch_headers(host, scheme="https"):
+    url = scheme + "://" + host + "/"
+    session = new_session()
+    try:
+        response = request_once(session, url)
+        headers = {key.lower(): value for key, value in response.headers.items()}
+        status = response.status_code
+        response.close()
+        return {
+            "ok": True,
+            "status": status,
+            "headers": headers,
+            "error": None,
+        }
+    except requests.exceptions.SSLError:
+        return {"ok": False, "status": None, "headers": {}, "error": "ssl"}
+    except requests.exceptions.Timeout:
+        return {"ok": False, "status": None, "headers": {}, "error": "timeout"}
+    except requests.exceptions.ConnectionError:
+        return {"ok": False, "status": None, "headers": {}, "error": "connection"}
+    except requests.exceptions.RequestException:
+        return {"ok": False, "status": None, "headers": {}, "error": "request"}
+    finally:
+        session.close()
+
+
+# ------------------------------------------------------------
+# Findings and evidence
+# ------------------------------------------------------------
+
+def add_finding(findings, key, evidence, confidence="high", extra=""):
+    card = CARDS[key]
+    title = card["title"] + extra
+
+    # Avoid duplicate findings with the same title.
+    if any(item["title"] == title for item in findings):
+        return
+
+    findings.append({
+        "title": title,
+        "risk": card["risk"],
+        "attack": card["attack"],
+        "fix": card["fix"],
+        "evidence": evidence,
+        "confidence": confidence,
+        "owasp": "Security Misconfiguration",
+    })
+
 
 def finish(findings):
-    findings.sort(key=lambda f: ORDER[f["risk"]])
-    for f in findings:
-        f["owasp"] = owasp_for(f["title"])
-    score = max(0, 100 - sum(PENALTY[f["risk"]] for f in findings))
+    findings.sort(key=lambda item: ORDER.get(item.get("risk"), 99))
+
+    score = 100
+    for finding in findings:
+        score -= PENALTY.get(finding.get("risk"), 0)
+
+    score = max(0, min(100, score))
     return score
 
-# ---------- Checks ----------
-def check_cert(host, findings):
+
+def check_security_headers(headers, findings):
+    if "strict-transport-security" not in headers:
+        add_finding(
+            findings, "hsts",
+            "The HTTPS response did not include a Strict-Transport-Security header.",
+        )
+
+    csp = headers.get("content-security-policy", "")
+    if not csp:
+        add_finding(
+            findings, "csp",
+            "The HTTPS response did not include Content-Security-Policy.",
+        )
+
+    frame_ancestors = "frame-ancestors" in csp.lower()
+    if "x-frame-options" not in headers and not frame_ancestors:
+        add_finding(
+            findings, "xfo",
+            "Neither X-Frame-Options nor a CSP frame-ancestors directive was observed.",
+        )
+
+    if headers.get("x-content-type-options", "").lower() != "nosniff":
+        add_finding(
+            findings, "xcto",
+            "X-Content-Type-Options was missing or did not have the value nosniff.",
+        )
+
+    if "referrer-policy" not in headers:
+        add_finding(
+            findings, "refpol",
+            "The HTTPS response did not include Referrer-Policy.",
+        )
+
+    server = headers.get("server", "")
+    powered_by = headers.get("x-powered-by", "")
+    banner = powered_by or server
+
+    if banner and re.search(r"\d", banner):
+        add_finding(
+            findings, "leak",
+            "Observed response header: " + ("X-Powered-By" if powered_by else "Server")
+            + " = " + banner[:120],
+            confidence="medium",
+        )
+
+    if headers.get("access-control-allow-origin", "").strip() == "*":
+        add_finding(
+            findings, "cors",
+            "Access-Control-Allow-Origin was exactly '*'. This observation alone does not prove exposure of private data.",
+            confidence="high",
+        )
+
+
+def check_cookies(response, findings):
     try:
-        ctx = ssl.create_default_context()
-        with socket.create_connection((host, 443), timeout=8) as s:
-            with ctx.wrap_socket(s, server_hostname=host) as ss:
-                cert = ss.getpeercert()
-        days = (ssl.cert_time_to_seconds(cert["notAfter"]) - time.time()) / 86400
-        if days < 14:
-            add(findings, "certsoon", " (" + str(int(days)) + " days left)")
-    except ssl.SSLError:
-        add(findings, "badcert")
-    except Exception:
-        pass
+        cookie_headers = response.raw.headers.getlist("Set-Cookie")
+    except (AttributeError, TypeError):
+        cookie_headers = []
 
-def scan_ports(host, findings):
-    for port, (name, risk, attack, fix) in PORT_CARDS.items():
-        try:
-            with socket.create_connection((host, port), timeout=1.5):
-                findings.append({"title": "Port " + str(port) + " open (" + name + ")",
-                                 "risk": risk, "attack": attack, "fix": fix})
-        except Exception:
-            pass
-
-def fetch_start(url):
-    try:
-        r = requests.get(url, timeout=8, stream=True,
-                         allow_redirects=False, headers=UA)
-        ct = r.headers.get("Content-Type", "").lower()
-        chunk = next(r.iter_content(2048), b"")
-        code = r.status_code
-        r.close()
-        return code, ct, chunk.decode("utf-8", "ignore")
-    except Exception:
-        return None, "", ""
-
-def check_exposed(host, findings):
-    # Baseline: what the site returns for a page that does not exist
-    _, _, base = fetch_start("https://" + host + "/" + uuid.uuid4().hex)
-    for path, (title, risk, attack, fix, test) in EXPOSED.items():
-        status, ct, text = fetch_start("https://" + host + path)
-        if status != 200 or text == base:
+    for cookie_header in cookie_headers:
+        if not isinstance(cookie_header, str):
             continue
-        if test(ct, text):
-            findings.append({"title": title + " (" + path + ")", "risk": risk,
-                             "attack": attack, "fix": fix})
 
-def check_cookies(r, findings):
+        parts = [part.strip().lower() for part in cookie_header.split(";")]
+        cookie_name = cookie_header.split("=", 1)[0].strip()[:60]
+        attributes = set(parts[1:])
+
+        if "secure" not in attributes:
+            add_finding(
+                findings, "cookie_secure",
+                "Cookie '" + cookie_name + "' was set without the Secure attribute.",
+                extra=" (" + cookie_name + ")",
+            )
+
+        if "httponly" not in attributes:
+            add_finding(
+                findings, "cookie_httponly",
+                "Cookie '" + cookie_name + "' was set without the HttpOnly attribute.",
+                extra=" (" + cookie_name + ")",
+            )
+
+        if not any(part.startswith("samesite=") for part in attributes):
+            add_finding(
+                findings, "cookie_samesite",
+                "Cookie '" + cookie_name + "' was set without a SameSite attribute.",
+                confidence="medium",
+                extra=" (" + cookie_name + ")",
+            )
+
+
+def check_certificate(host):
+    """Return certificate details or a safe, non-sensitive error category."""
+    context = ssl.create_default_context()
+
     try:
-        cookies = r.raw.headers.getlist("Set-Cookie")
-    except Exception:
-        return
-    for c in cookies:
-        parts = [p.strip().lower() for p in c.split(";")[1:]]
-        if "secure" not in parts or "httponly" not in parts:
-            add(findings, "cookie", " (" + c.split("=")[0] + ")")
+        with socket.create_connection((host, 443), timeout=8) as raw_socket:
+            with context.wrap_socket(raw_socket, server_hostname=host) as tls_socket:
+                certificate = tls_socket.getpeercert()
+                protocol = tls_socket.version()
 
-def check_cors(h, findings):
-    if h.get("access-control-allow-origin") == "*":
-        add(findings, "cors")
+        expiry_text = certificate.get("notAfter")
+        if not expiry_text:
+            return {"ok": False, "error": "certificate-date-unavailable"}
 
-def check_tls(host, findings):
-    for name, ver in (("1.0", ssl.TLSVersion.TLSv1), ("1.1", ssl.TLSVersion.TLSv1_1)):
-        try:
-            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE
-            try:
-                ctx.set_ciphers("ALL:@SECLEVEL=0")
-            except ssl.SSLError:
-                pass
-            ctx.minimum_version = ver
-            ctx.maximum_version = ver
-            with socket.create_connection((host, 443), timeout=6) as sock:
-                with ctx.wrap_socket(sock, server_hostname=host):
-                    add(findings, "tls", " (TLS " + name + ")")
-                    return
-        except Exception:
-            pass
+        expiry_timestamp = ssl.cert_time_to_seconds(expiry_text)
+        days_left = int((expiry_timestamp - time.time()) / 86400)
+
+        return {
+            "ok": True,
+            "days_left": days_left,
+            "protocol": protocol,
+        }
+
+    except ssl.SSLCertVerificationError:
+        return {"ok": False, "error": "certificate-verification"}
+    except ssl.SSLError:
+        return {"ok": False, "error": "tls-error"}
+    except (socket.timeout, TimeoutError):
+        return {"ok": False, "error": "timeout"}
+    except OSError:
+        return {"ok": False, "error": "connection"}
+
+
+def check_http_redirect(host):
+    """Check whether the plain HTTP homepage redirects to HTTPS."""
+    session = new_session()
+    try:
+        response = request_once(session, "http://" + host + "/")
+        status = response.status_code
+        location = response.headers.get("Location", "")
+        response.close()
+
+        if status in (301, 302, 307, 308) and location.lower().startswith("https://"):
+            return {"checked": True, "redirects": True, "status": status}
+
+        return {"checked": True, "redirects": False, "status": status}
+
+    except requests.exceptions.Timeout:
+        return {"checked": False, "reason": "timeout"}
+    except requests.exceptions.RequestException:
+        return {"checked": False, "reason": "connection"}
+    finally:
+        session.close()
+
+
+# ------------------------------------------------------------
+# Main scan: passive HTTPS configuration checks only
+# ------------------------------------------------------------
 
 def run_scan(host):
     findings = []
+    checks = {
+        "https": "not_checked",
+        "headers": "not_checked",
+        "cookies": "not_checked",
+        "certificate": "not_checked",
+        "http_redirect": "not_checked",
+    }
+
+    session = new_session()
+    response = None
 
     try:
-        r = requests.get("https://" + host, timeout=10, headers=UA)
+        response = request_once(session, "https://" + host + "/")
+        headers = {key.lower(): value for key, value in response.headers.items()}
+
+        checks["https"] = "passed"
+        checks["headers"] = "completed"
+        checks["cookies"] = "completed"
+
+        check_security_headers(headers, findings)
+        check_cookies(response, findings)
+
+        http_result = check_http_redirect(host)
+        if http_result["checked"]:
+            checks["http_redirect"] = "completed"
+            if not http_result["redirects"]:
+                findings.append({
+                    "title": "HTTP does not redirect to HTTPS",
+                    "risk": "high",
+                    "attack": "Visitors who use an HTTP address may initially connect without transport encryption.",
+                    "fix": "Configure the web server or hosting platform to redirect HTTP requests to HTTPS.",
+                    "evidence": "The HTTP homepage returned status "
+                    + str(http_result["status"])
+                    + " without an HTTPS redirect.",
+                    "confidence": "high",
+                    "owasp": "Cryptographic Failures",
+                })
+        else:
+            checks["http_redirect"] = "inconclusive"
+
     except requests.exceptions.SSLError:
-        add(findings, "badcert")
-        return findings, finish(findings)
-    except Exception:
-        add(findings, "nohttps")
-        return findings, finish(findings)
+        checks["https"] = "failed"
+        findings.append({
+            "title": "HTTPS certificate or TLS validation failed",
+            "risk": "high",
+            "attack": "Browsers may warn visitors when the HTTPS connection cannot be validated. The exact cause needs investigation.",
+            "fix": "Check the certificate chain, hostname, expiry date, and TLS configuration with your hosting provider.",
+            "evidence": "The scanner's HTTPS request failed certificate or TLS validation.",
+            "confidence": "high",
+            "owasp": "Cryptographic Failures",
+        })
 
-    h = {k.lower(): v for k, v in r.headers.items()}
-    if "strict-transport-security" not in h:
-        add(findings, "hsts")
-    if "content-security-policy" not in h:
-        add(findings, "csp")
-    if "x-frame-options" not in h and "frame-ancestors" not in h.get("content-security-policy", ""):
-        add(findings, "xfo")
-    if "x-content-type-options" not in h:
-        add(findings, "xcto")
-    if "referrer-policy" not in h:
-        add(findings, "refpol")
+    except requests.exceptions.Timeout:
+        checks["https"] = "inconclusive"
+        checks["headers"] = "inconclusive"
+        checks["cookies"] = "inconclusive"
 
-    server = h.get("server", "")
-    leak = h.get("x-powered-by") or (server if any(c.isdigit() for c in server) else None)
-    if leak:
-        add(findings, "leak", " (" + leak + ")")
+    except requests.exceptions.ConnectionError:
+        checks["https"] = "inconclusive"
+        checks["headers"] = "inconclusive"
+        checks["cookies"] = "inconclusive"
 
-    try:
-        p = requests.get("http://" + host, timeout=8,
-                         allow_redirects=False, headers=UA)
-        loc = p.headers.get("Location", "")
-        if not (p.status_code in (301, 302, 307, 308) and loc.startswith("https")):
-            add(findings, "noredirect")
-    except Exception:
-        pass
+    except requests.exceptions.RequestException:
+        checks["https"] = "inconclusive"
+        checks["headers"] = "inconclusive"
+        checks["cookies"] = "inconclusive"
 
-    check_cert(host, findings)
-    check_exposed(host, findings)
-    check_cookies(r, findings)
-    check_cors(h, findings)
-    check_tls(host, findings)
-    return findings, finish(findings)
+    finally:
+        if response is not None:
+            response.close()
+        session.close()
 
-# ---------- Routes (stage 4: ownership, rate limit, logging) ----------
-import json, os, secrets
-from datetime import datetime
+    certificate = check_certificate(host)
+    if certificate["ok"]:
+        checks["certificate"] = "completed"
+        if certificate["days_left"] < 0:
+            findings.append({
+                "title": "SSL certificate has expired",
+                "risk": "high",
+                "attack": "An expired certificate causes browser trust warnings and prevents normal certificate validation.",
+                "fix": "Renew and install a valid certificate for this hostname.",
+                "evidence": "The validated certificate has expired.",
+                "confidence": "high",
+                "owasp": "Cryptographic Failures",
+            })
+        elif certificate["days_left"] < 14:
+            findings.append({
+                "title": "SSL certificate expires soon",
+                "risk": "medium",
+                "attack": "A certificate that expires soon may cause service interruptions if it is not renewed.",
+                "fix": "Renew the certificate and enable automatic renewal where supported.",
+                "evidence": "The certificate has approximately "
+                + str(certificate["days_left"]) + " days remaining.",
+                "confidence": "high",
+                "owasp": "Cryptographic Failures",
+            })
+    else:
+        checks["certificate"] = "inconclusive"
 
-DB_FILE = "verify.json"
-LOG_FILE = "scan_log.txt"
-MAX_SCANS = 5
-WINDOW = 3600
-LOCAL = ("127.0.0.1", "localhost")
-DEPLOYED = bool(os.environ.get("RENDER"))
-hits = {}
+    score = finish(findings)
+    completed = sum(
+        1 for value in checks.values()
+        if value in ("passed", "completed")
+    )
+    total = len(checks)
 
-def load_db():
-    if os.path.exists(DB_FILE):
-        with open(DB_FILE) as f:
-            return json.load(f)
-    return {}
+    if completed == total:
+        scan_status = "completed"
+    elif completed == 0:
+        scan_status = "inconclusive"
+    else:
+        scan_status = "partial"
 
-def save_db(db):
-    with open(DB_FILE, "w") as f:
-        json.dump(db, f)
+    return {
+        "score": score,
+        "findings": findings,
+        "checks": checks,
+        "status": scan_status,
+        "completed_checks": completed,
+        "total_checks": total,
+    }
 
-def log(action, host, result):
-    line = (datetime.now().strftime("%Y-%m-%d %H:%M:%S") + " | " +
-            client_ip() + " | " + action + " | " +
-            host + " | " + result + "\n")
-    with open(LOG_FILE, "a") as f:
-        f.write(line)
-    print(line.strip(), flush=True)
 
-def client_ip():
-    fwd = request.headers.get("X-Forwarded-For", "")
-    return fwd.split(",")[0].strip() if fwd else str(request.remote_addr)
-
-def rate_limited():
-    now = time.time()
-    keys = ((client_ip(), MAX_SCANS), ("__all__", 60))
-    for key, cap in keys:
-        recent = [t for t in hits.get(key, []) if now - t < WINDOW]
-        hits[key] = recent
-        if len(recent) >= cap:
-            return True
-    for key, cap in keys:
-        hits[key].append(now)
-    return False
-
-def is_verified(host):
-    if host in LOCAL and not DEPLOYED:
-        return True
-    return load_db().get(host, {}).get("verified", False)
-
-def public_host(host):
-    if host in LOCAL and not DEPLOYED:
-        return True
-    try:
-        infos = socket.getaddrinfo(host, None)
-    except Exception:
-        return False
-    for info in infos:
-        if not ipaddress.ip_address(info[4][0].split("%")[0]).is_global:
-            return False
-    return True
-
-def clean_host(param):
-    host = get_host(request.args.get(param, ""))
-    host = host.lower() if host else None
-    if host and not public_host(host):
-        return None
-    return host
+# ------------------------------------------------------------
+# Routes
+# ------------------------------------------------------------
 
 @app.route("/")
 def home():
     return app.send_static_file("index.html")
 
+
+@app.route("/health")
+def health():
+    return jsonify({"status": "ok", "app": "VulnScan"})
+
+
 @app.route("/verify/start")
 def verify_start():
     host = clean_host("url")
     if not host:
-        return jsonify({"error": "Provide a valid public site address"}), 400
-    db = load_db()
-    if host not in db:
-        db[host] = {"token": secrets.token_hex(16), "verified": False}
-        save_db(db)
-    log("verify_start", host, "ok")
+        return jsonify({"error": "Provide a valid public website hostname."}), 400
+
+    database = load_db()
+    record = database.get(host)
+
+    if not isinstance(record, dict) or not record.get("token"):
+        database[host] = {
+            "token": secrets.token_urlsafe(32),
+            "verified": False,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        try:
+            save_db(database)
+        except OSError:
+            logger.exception("Could not save verification record")
+            return jsonify({"error": "Verification storage is unavailable."}), 500
+
+    log_event("verify_start", host, "token-issued")
+
     return jsonify({
         "target": host,
-        "token": db[host]["token"],
-        "do_this": "Create a file named vulnscan-verify.txt in the root of your site, containing only the token. Redeploy, then open /verify/check?url=" + host})
+        "token": database[host]["token"],
+        "do_this": (
+            "Create a file named vulnscan-verify.txt in the root of your "
+            "website. Put only the token in the file, publish the change, "
+            "then use the verification check."
+        ),
+    })
+
 
 @app.route("/verify/check")
 def verify_check():
     host = clean_host("url")
     if not host:
-        return jsonify({"error": "Provide a valid public site address"}), 400
-    db = load_db()
-    if host not in db:
-        return jsonify({"error": "Run /verify/start?url=" + host + " first"}), 400
-    status, ct, text = fetch_start("https://" + host + "/vulnscan-verify.txt")
-    if status == 200 and text.strip() == db[host]["token"]:
-        db[host]["verified"] = True
-        save_db(db)
-        log("verify_check", host, "verified")
-        return jsonify({"target": host, "verified": True})
-    log("verify_check", host, "failed")
-    return jsonify({"target": host, "verified": False,
-                    "hint": "File not found or token does not match. Check the file name and content, and wait for the redeploy."}), 403
+        return jsonify({"error": "Provide a valid public website hostname."}), 400
+
+    database = load_db()
+    record = database.get(host)
+
+    if not isinstance(record, dict) or not record.get("token"):
+        return jsonify({
+            "error": "Start ownership verification before checking the token."
+        }), 400
+
+    session = new_session()
+    response = None
+
+    try:
+        response = request_once(
+            session,
+            "https://" + host + "/vulnscan-verify.txt",
+        )
+        body = response.content[:2048].decode("utf-8", "replace").strip()
+
+        if response.status_code == 200 and secrets.compare_digest(
+            body, str(record["token"])
+        ):
+            record["verified"] = True
+            record["verified_at"] = datetime.now(timezone.utc).isoformat()
+            database[host] = record
+
+            try:
+                save_db(database)
+            except OSError:
+                logger.exception("Could not save verified status")
+                return jsonify({
+                    "error": "Token matched, but verification storage failed."
+                }), 500
+
+            log_event("verify_check", host, "verified")
+            return jsonify({"target": host, "verified": True})
+
+    except requests.exceptions.RequestException:
+        pass
+    finally:
+        if response is not None:
+            response.close()
+        session.close()
+
+    log_event("verify_check", host, "not-verified")
+    return jsonify({
+        "target": host,
+        "verified": False,
+        "hint": (
+            "The verification file was not found or its content did not match. "
+            "Check the exact filename and token, publish the change, and try again."
+        ),
+    }), 403
+
 
 @app.route("/scan")
 def scan():
     host = clean_host("url")
     if not host:
-        return jsonify({"error": "Provide a valid public site address"}), 400
+        return jsonify({"error": "Provide a valid public website hostname."}), 400
+
     if not is_verified(host):
-        log("scan", host, "blocked-not-verified")
-        return jsonify({"error": "Ownership not verified.",
-                        "next": "/verify/start?url=" + host}), 403
+        log_event("scan", host, "blocked-not-verified")
+        return jsonify({
+            "error": "Website ownership has not been verified.",
+            "next": "/verify/start?url=" + host,
+        }), 403
+
     if rate_limited():
-        log("scan", host, "blocked-rate-limit")
-        return jsonify({"error": "Too many scans. Try again later."}), 429
-    findings, score = run_scan(host)
-    log("scan", host, "score " + str(score))
-    return jsonify({"target": host, "score": score,
-                    "issues": len(findings), "findings": findings})
+        log_event("scan", host, "blocked-rate-limit")
+        return jsonify({"error": "Scan limit reached. Please try again later."}), 429
+
+    started = time.time()
+    result = run_scan(host)
+    duration = round(time.time() - started, 2)
+
+    log_event(
+        "scan",
+        host,
+        "status=" + result["status"] + ", score=" + str(result["score"]),
+    )
+
+    return jsonify({
+        "target": host,
+        "score": result["score"],
+        "issues": len(result["findings"]),
+        "findings": result["findings"],
+        "checks": result["checks"],
+        "status": result["status"],
+        "completed_checks": result["completed_checks"],
+        "total_checks": result["total_checks"],
+        "duration_seconds": duration,
+    })
+
 
 @app.route("/ports")
-def ports():
-    host = clean_host("host")
-    if not host:
-        return jsonify({"error": "Provide a valid public site address"}), 400
-    if not is_verified(host):
-        log("ports", host, "blocked-not-verified")
-        return jsonify({"error": "Ownership not verified.",
-                        "next": "/verify/start?url=" + host}), 403
-    if rate_limited():
-        log("ports", host, "blocked-rate-limit")
-        return jsonify({"error": "Too many scans. Try again later."}), 429
-    findings = []
-    scan_ports(host, findings)
-    finish(findings)
-    log("ports", host, str(len(findings)) + " open")
-    return jsonify({"target": host, "open_risky_ports": len(findings),
-                    "findings": findings})
+def ports_disabled():
+    return jsonify({
+        "error": "The port-checking endpoint is disabled in this version.",
+        "message": (
+            "VulnScan currently focuses on passive HTTPS configuration checks. "
+            "Use your hosting provider's security dashboard to review exposed services."
+        ),
+    }), 410
+
+
+@app.errorhandler(404)
+def not_found(_error):
+    return jsonify({"error": "Endpoint not found."}), 404
+
+
+@app.errorhandler(405)
+def method_not_allowed(_error):
+    return jsonify({"error": "This HTTP method is not supported."}), 405
+
+
+@app.errorhandler(500)
+def internal_error(error):
+    logger.error("Unhandled application error: %s", error)
+    return jsonify({"error": "An internal server error occurred."}), 500
+
 
 @app.after_request
-def security_headers(resp):
-    resp.headers["Content-Security-Policy"] = (
-        "default-src 'self'; script-src 'self'; "
+def security_headers(response):
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "script-src 'self'; "
         "style-src 'self' https://fonts.googleapis.com; "
-        "font-src https://fonts.gstatic.com; img-src 'self' data:; "
-        "connect-src 'self'; frame-ancestors 'none'; "
-        "base-uri 'self'; form-action 'self'")
-    resp.headers["X-Frame-Options"] = "DENY"
-    resp.headers["X-Content-Type-Options"] = "nosniff"
-    resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    resp.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+        "font-src https://fonts.gstatic.com; "
+        "img-src 'self' data:; "
+        "connect-src 'self'; "
+        "frame-ancestors 'none'; "
+        "base-uri 'self'; "
+        "form-action 'self'"
+    )
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = (
+        "camera=(), microphone=(), geolocation=()"
+    )
+
     if request.is_secure or request.headers.get("X-Forwarded-Proto") == "https":
-        resp.headers["Strict-Transport-Security"] = "max-age=31536000"
-    return resp
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
+
+    return response
+
 
 @app.route("/vulnscan-verify.txt")
 def own_verify():
-    own = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").lower()
-    if own and request.host.lower() == own:
-        token = load_db().get(own, {}).get("token", "")
+    own_host = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").lower()
+    request_host = request.host.split(":", 1)[0].lower()
+
+    if own_host and request_host == own_host:
+        record = load_db().get(own_host, {})
+        token = record.get("token", "") if isinstance(record, dict) else ""
         if token:
-            return token, 200, {"Content-Type": "text/plain"}
-    return "Not found", 404
+            return token, 200, {"Content-Type": "text/plain; charset=utf-8"}
+
+    return "Not found", 404, {"Content-Type": "text/plain; charset=utf-8"}
+
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000)
+    # Local development only. Render should start the app with Gunicorn.
+    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)), debug=False)
