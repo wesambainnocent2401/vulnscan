@@ -414,5 +414,30 @@ def ports():
     return jsonify({"target": host, "open_risky_ports": len(findings),
                     "findings": findings})
 
+@app.after_request
+def security_headers(resp):
+    resp.headers["Content-Security-Policy"] = (
+        "default-src 'self'; script-src 'self'; "
+        "style-src 'self' https://fonts.googleapis.com; "
+        "font-src https://fonts.gstatic.com; img-src 'self' data:; "
+        "connect-src 'self'; frame-ancestors 'none'; "
+        "base-uri 'self'; form-action 'self'")
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    resp.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    if request.is_secure or request.headers.get("X-Forwarded-Proto") == "https":
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000"
+    return resp
+
+@app.route("/vulnscan-verify.txt")
+def own_verify():
+    own = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").lower()
+    if own and request.host.lower() == own:
+        token = load_db().get(own, {}).get("token", "")
+        if token:
+            return token, 200, {"Content-Type": "text/plain"}
+    return "Not found", 404
+
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=5000)
