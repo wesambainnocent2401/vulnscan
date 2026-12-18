@@ -108,7 +108,7 @@ VulnScan/
 
 1. Clone the repository
 
-git clone 
+git clone https://github.com/wesambainnocent2401/vulnscan
 
 2. Enter the project directory
 
