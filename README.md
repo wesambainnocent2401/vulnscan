@@ -1,54 +1,177 @@
-# VulnScan
+VulnScan 🛡️
 
-A web-based security scanner that checks a website for common weaknesses and writes a report explaining each problem, how attackers abuse it, and how to fix it.
+Website Security Scanner
 
-Built with Python (Flask), HTML, CSS and JavaScript.
+VulnScan is a web-based security scanning application designed to identify common website security configuration weaknesses and generate easy-to-understand reports with recommendations for improvement.
 
-Live demo: https://vulnscan-pryg.onrender.com
+Built with Python, Flask, HTML, CSS, and JavaScript, VulnScan helps website owners understand basic security risks and improve their website protection.
 
-Live demo: https://vulnscan-pryg.onrender.com
+Live Demo: https://vulnscan-pryg.onrender.com
 
-## Ethics first
+---
 
-Scanning a site you do not own is illegal in most countries. VulnScan only scans sites whose owner has proven ownership by placing a secret code file on the site. It also limits scans per hour and logs every request.
+🎯 Project Overview
 
-## What it checks
+The goal of VulnScan is to make basic website security assessment easier to understand and accessible to learners, developers, and website owners.
 
-- HTTPS availability, HTTP to HTTPS redirect, SSL certificate validity and expiry
-- Outdated TLS versions (1.0 and 1.1)
-- Missing security headers: HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy
-- Technology and version leaks in headers
-- Cookie flags (Secure, HttpOnly) and open CORS policy
-- Exposed sensitive files: .env, .git, database backups, phpinfo, admin pages
-- Risky open ports: FTP, SSH, Telnet, SMB, databases, Remote Desktop, Redis
+Instead of simply identifying security weaknesses, VulnScan explains:
 
-## The report
+- What the security issue means.
+- Why it matters.
+- How it could affect a website.
+- What steps can help fix it.
+- How serious the finding is.
 
-Each finding has a risk level (critical, high, medium, low), an OWASP category, an explanation of how attackers can abuse it, and exact fix steps. The page shows an overall score out of 100 and can be saved as a PDF.
+---
 
-## How ownership verification works
+✨ Key Features
 
-1. The user asks for a code for their domain.
-2. They publish the code in a file named vulnscan-verify.txt at the root of their site.
-3. VulnScan reads the file. Only someone who controls the site can place it.
-4. Only then are scans allowed.
+- Website Ownership Verification: Requires website owners to publish a verification token before scanning.
+- HTTPS Checks: Checks HTTPS availability and certificate validity.
+- Security Header Analysis: Checks for important headers such as HSTS, CSP, X-Frame-Options, and Referrer-Policy.
+- Cookie Security Checks: Examines Secure, HttpOnly, and SameSite attributes.
+- CORS Configuration Checks: Identifies wildcard cross-origin policies.
+- Technology Information Disclosure: Identifies potentially revealing server headers.
+- Risk Assessment: Assigns severity levels to identified findings.
+- Evidence-Based Reports: Provides observations and confidence levels for findings.
+- Security Recommendations: Explains how identified issues can be addressed.
+- PDF Reports: Allows reports to be printed or saved as PDF.
+- Rate Limiting: Restricts excessive scanning requests.
+- Activity Logging: Records important application events.
 
-## Run it
+---
 
-    pip install -r requirements.txt
-    python app.py
+🔐 Ethical Use and Authorization
 
-Open http://127.0.0.1:5000 in a browser.
+VulnScan is designed for authorized defensive security assessment.
 
-## Project structure
+Before scanning a website, ownership must be verified.
 
-    app.py            Flask backend: checks, report cards, ownership, rate limit, logging
-    static/index.html Frontend: scan form, verification steps, report page
+How verification works
 
-## Limitations
+1. Enter the website address.
+2. Request a verification token.
+3. Create a file named "vulnscan-verify.txt" in the website's public root directory.
+4. Place the provided token inside the file.
+5. Publish the file.
+6. Complete verification in VulnScan.
 
-VulnScan performs passive, non-intrusive checks only. It does not exploit anything, and it does not replace a professional security audit.
+Only verified websites can proceed to scanning.
 
-## Author
+Important: Only scan websites you own or have explicit permission to assess. Ownership verification and rate limiting are safeguards, not a substitute for legal authorization.
 
-Wesamba Innocent, Computer Science student, aspiring cybersecurity professional.
+---
+
+📊 Risk Classification
+
+VulnScan organizes findings into four severity levels:
+
+Severity| Meaning
+Critical| A potentially serious security weakness
+High| A significant security concern
+Medium| A weakness that should be addressed
+Low| A security improvement worth considering
+
+Each finding includes an explanation, supporting evidence, confidence level, and recommended fix.
+
+---
+
+🛠️ Technologies Used
+
+Technology| Purpose
+Python| Backend programming
+Flask| Web application framework
+HTML5| Page structure
+CSS3| Interface design
+JavaScript| Frontend functionality
+Requests| HTTP communication
+SSL / Socket| Connection and certificate checks
+Render| Application hosting
+
+---
+
+📁 Project Structure
+
+VulnScan/
+│
+├── app.py
+├── requirements.txt
+│
+└── static/
+    ├── index.html
+    ├── style.css
+    └── app.js
+
+---
+
+🚀 Installation and Setup
+
+1. Clone the repository
+
+git clone YOUR_GITHUB_REPOSITORY_URL
+
+2. Enter the project directory
+
+cd VulnScan
+
+3. Install dependencies
+
+pip install -r requirements.txt
+
+4. Start the application
+
+python app.py
+
+5. Open VulnScan
+
+Visit:
+
+http://127.0.0.1:5000
+
+---
+
+⚠️ Limitations
+
+- VulnScan performs basic defensive security configuration checks.
+- Some checks may be inconclusive because of network restrictions or server configurations.
+- Automated findings may contain false positives.
+- A security score is an indicative assessment, not a guarantee of website security.
+- VulnScan does not replace a professional penetration test or comprehensive security audit.
+- Only the checks implemented in the current application version are available.
+
+---
+
+🔮 Future Improvements
+
+Planned improvements include:
+
+- More accurate TLS configuration analysis.
+- Expanded security header checks.
+- Improved vulnerability detection and false-positive reduction.
+- Detailed evidence collection.
+- Enhanced security scoring.
+- PDF report generation improvements.
+- Scan history and user accounts.
+- Better reporting and remediation guidance.
+
+---
+
+👨‍💻 Author
+
+Wesamba Innocent
+
+Computer Science Student | Aspiring Cybersecurity Professional
+
+Interested in cybersecurity, secure systems, software development, and building practical technology solutions.
+
+---
+
+📜 Disclaimer
+
+VulnScan is an educational and defensive cybersecurity project. It is provided for learning and authorized security assessment purposes only.
+
+The developer is not responsible for unauthorized use or misuse of this application.
+
+---
+
+VulnScan — Discover weaknesses. Understand risks. Improve security.
