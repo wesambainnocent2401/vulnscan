@@ -4,6 +4,8 @@ A web-based security scanner that checks a website for common weaknesses and wri
 
 Built with Python (Flask), HTML, CSS and JavaScript.
 
+Live demo: https://vulnscan-pryg.onrender.com
+
 ## Ethics first
 
 Scanning a site you do not own is illegal in most countries. VulnScan only scans sites whose owner has proven ownership by placing a secret code file on the site. It also limits scans per hour and logs every request.
