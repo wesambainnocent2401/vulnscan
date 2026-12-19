@@ -1,459 +1,99 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#0b1424">
-
-  <title>VulnScan | Website Security Dashboard</title>
-
-  <link rel="icon" href="data:,">
-
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-
-  <link rel="stylesheet" href="/static/style.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="VulnScan checks websites you own for security weaknesses and explains how to fix them.">
+<title>VulnScan: website security check</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Literata:opsz,wght@7..72,400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
 </head>
-
 <body>
-
-  <div class="dashboard">
-
-    <!-- Sidebar -->
-    <aside class="sidebar">
-
-      <a href="/" class="brand">
-        <span class="brand-icon">V</span>
-        <span>VulnScan</span>
-      </a>
-
-      <div class="side-label">WORKSPACE</div>
-
-      <nav class="side-nav">
-        <a href="#overview" class="nav-link active">
-          <span>▦</span> Overview
-        </a>
-
-        <a href="#new-scan" class="nav-link">
-          <span>⌕</span> New scan
-        </a>
-
-        <a href="#report" class="nav-link">
-          <span>▤</span> Scan results
-        </a>
-
-        <a href="#findings" class="nav-link">
-          <span>⚠</span> Vulnerabilities
-        </a>
-      </nav>
-
-      <div class="side-label">INFORMATION</div>
-
-      <nav class="side-nav">
-        <a href="#how" class="nav-link">
-          <span>◷</span> How it works
-        </a>
-
-        <a href="#about" class="nav-link">
-          <span>ⓘ</span> About VulnScan
-        </a>
-      </nav>
-
-      <div class="sidebar-bottom">
-        <div class="side-status">
-          <span class="status-indicator"></span>
-          Scanner interface ready
-        </div>
-
-        <a
-          class="github-link"
-          href="https://github.com/wesambainnocent2401/vulnscan"
-          target="_blank"
-          rel="noopener"
-        >
-          View source on GitHub ↗
-        </a>
-      </div>
-
-    </aside>
-
-    <!-- Main content -->
-    <main class="main-content">
-
-      <header class="topbar">
-        <div>
-          <p class="eyebrow">SECURITY WORKSPACE</p>
-          <h1>Security overview</h1>
-        </div>
-
-        <div class="topbar-right">
-          <span class="environment">
-            <span class="status-indicator"></span>
-            Automated scanner
-          </span>
-        </div>
-      </header>
-
-      <!-- Overview -->
-      <section id="overview" class="hero-section">
-
-        <div class="welcome">
-          <div>
-            <p class="eyebrow">WEBSITE SECURITY ANALYSIS</p>
-
-            <h2>Know your website's security status.</h2>
-
-            <p>
-              Identify common website security weaknesses,
-              understand their risks and learn how to fix them.
-            </p>
-          </div>
-
-          <div class="hero-decoration" aria-hidden="true">
-            <div class="shield">✓</div>
-          </div>
-        </div>
-
-        <!-- Dashboard summary -->
-        <div class="stats-grid">
-
-          <article class="stat-card">
-            <div class="stat-top">
-              <span>Security score</span>
-              <span class="stat-icon">◈</span>
-            </div>
-            <div class="stat-value">--<small>/100</small></div>
-            <p>Awaiting first scan</p>
-          </article>
-
-          <article class="stat-card">
-            <div class="stat-top">
-              <span>Total findings</span>
-              <span class="stat-icon">▤</span>
-            </div>
-            <div class="stat-value">--</div>
-            <p>Security observations</p>
-          </article>
-
-          <article class="stat-card">
-            <div class="stat-top">
-              <span>Critical issues</span>
-              <span class="stat-icon danger">!</span>
-            </div>
-            <div class="stat-value">--</div>
-            <p>Requires attention</p>
-          </article>
-
-          <article class="stat-card">
-            <div class="stat-top">
-              <span>Scan status</span>
-              <span class="stat-icon">◷</span>
-            </div>
-            <div class="stat-value stat-ready">Ready</div>
-            <p>Waiting for a website</p>
-          </article>
-
-        </div>
-
-      </section>
-
-      <!-- New scan -->
-      <section id="new-scan" class="content-card scan-card">
-
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">START ANALYSIS</p>
-            <h2>New security scan</h2>
-            <p>Enter the address of a website you own or are authorized to assess.</p>
-          </div>
-
-          <span class="card-icon">⌕</span>
-        </div>
-
-        <form id="scanForm" class="scanbar" novalidate>
-
-          <label for="url" class="sr">Website address</label>
-
-          <input
-            id="url"
-            type="text"
-            inputmode="url"
-            placeholder="https://yoursite.com"
-            autocapitalize="none"
-            autocorrect="off"
-            spellcheck="false"
-            autocomplete="off"
-          >
-
-          <button type="submit" id="scanBtn" class="btn">
-            Start scan
-            <span aria-hidden="true">→</span>
-          </button>
-
-        </form>
-
-        <div class="scan-hint">
-          <span class="status-indicator"></span>
-          Only scan websites you own or have permission to test.
-        </div>
-
-        <p id="status" class="status" role="status" aria-live="polite"></p>
-
-      </section>
-
-      <!-- Ownership verification -->
-      <section id="verify" class="content-card verify-card" hidden>
-
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">OWNERSHIP CHECK</p>
-            <h2>Verify your website</h2>
-            <p>Confirm that you control the website before scanning.</p>
-          </div>
-        </div>
-
-        <ol class="steps">
-
-          <li>
-            Create a file named <b>vulnscan-verify.txt</b>
-
-            <button
-              type="button"
-              class="btn ghost small inline-copy"
-              data-copy="vulnscan-verify.txt"
-            >
-              Copy name
-            </button>
-
-            Place it in your website's root folder.
-          </li>
-
-          <li>
-            Put only this verification code inside the file:
-
-            <div class="token">
-              <code id="token"></code>
-
-              <button
-                type="button"
-                class="btn ghost small"
-                data-copy-from="token"
-              >
-                Copy code
-              </button>
-            </div>
-          </li>
-
-          <li>
-            Deploy your website and check that the file is accessible:
-
-            <a
-              id="fileLink"
-              href="#"
-              target="_blank"
-              rel="noopener"
-            ></a>
-          </li>
-
-        </ol>
-
-        <button type="button" id="verifyBtn" class="btn">
-          Verify and scan
-        </button>
-
-      </section>
-
-      <!-- Loading -->
-      <section id="loading" class="content-card load" hidden>
-
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">ANALYSIS IN PROGRESS</p>
-            <h2>Scanning <span id="loadHost"></span></h2>
-          </div>
-
-          <span class="loading-icon">◌</span>
-        </div>
-
-        <div class="bar">
-          <span></span>
-        </div>
-
-        <p>
-          Checking security headers, certificates, ports and exposed files.
-          The first scan may take up to a minute while the server wakes up.
-        </p>
-
-        <p>
-          Elapsed time:
-          <b id="elapsed">0</b> seconds
-        </p>
-
-      </section>
-
-      <!-- Report -->
-      <section id="report" hidden>
-
-        <div class="content-card report-card">
-
-          <div class="report-header">
-
-            <div>
-              <p class="eyebrow">SECURITY ASSESSMENT</p>
-              <h2>Scan report</h2>
-              <p class="meta" id="repMeta"></p>
-            </div>
-
-            <span class="report-badge">Completed</span>
-
-          </div>
-
-          <h2 id="repHeadline" class="report-headline" tabindex="-1"></h2>
-
-          <p class="scoreline" id="repScoreLine"></p>
-
-          <div class="severity-section">
-
-            <h3>Findings by severity</h3>
-
-            <div
-              class="sevbar"
-              id="sevbar"
-              role="img"
-            ></div>
-
-            <ul class="legend" id="legend"></ul>
-
-          </div>
-
-        </div>
-
-        <div class="content-card findings-card">
-
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">SECURITY DETAILS</p>
-              <h2>Vulnerability findings</h2>
-              <p>Review the observations and recommended fixes.</p>
-            </div>
-          </div>
-
-          <div class="filters" id="filters"></div>
-
-          <div id="findings"></div>
-
-        </div>
-
-        <div class="content-card report-footer">
-
-          <p class="note">
-            This report uses automated checks and does not replace a
-            full professional security audit. Review the evidence before
-            making changes to your website.
-          </p>
-
-          <div class="actions">
-
-            <button type="button" id="pdfBtn" class="btn">
-              Save as PDF
-            </button>
-
-            <button type="button" id="againBtn" class="btn ghost">
-              Scan another site
-            </button>
-
-          </div>
-
-        </div>
-
-      </section>
-
-      <!-- Scanner information -->
-      <section id="how" class="content-card how">
-
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">SCANNER CAPABILITIES</p>
-            <h2>What VulnScan checks</h2>
-            <p>Common website security configurations and exposures.</p>
-          </div>
-        </div>
-
-        <div class="checks-grid">
-
-          <div class="check-item">
-            <span>01</span>
-            <div>
-              <h3>HTTPS and certificates</h3>
-              <p>Checks HTTPS availability, redirects and certificate validity.</p>
-            </div>
-          </div>
-
-          <div class="check-item">
-            <span>02</span>
-            <div>
-              <h3>TLS configuration</h3>
-              <p>Checks for support of outdated TLS versions.</p>
-            </div>
-          </div>
-
-          <div class="check-item">
-            <span>03</span>
-            <div>
-              <h3>Security headers</h3>
-              <p>Reviews security headers, cookie flags and CORS settings.</p>
-            </div>
-          </div>
-
-          <div class="check-item">
-            <span>04</span>
-            <div>
-              <h3>Exposed resources</h3>
-              <p>Checks for potentially exposed files and common paths.</p>
-            </div>
-          </div>
-
-          <div class="check-item">
-            <span>05</span>
-            <div>
-              <h3>Network services</h3>
-              <p>Identifies selected publicly reachable network services.</p>
-            </div>
-          </div>
-
-        </div>
-
-      </section>
-
-      <!-- Footer -->
-      <footer id="about" class="foot">
-
-        <div>
-          <strong>VulnScan</strong>
-          <p>Website security analysis and learning project.</p>
-        </div>
-
-        <div>
-          <p>Built by Wesamba Innocent.</p>
-          <p>Computer Science student · Kenya</p>
-        </div>
-
-        <p class="footer-note">
-          Scan only systems you own or have explicit permission to assess.
-          All scans are subject to usage limits.
-        </p>
-
-      </footer>
-
-    </main>
-
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/">VulnScan</a>
+    <a class="gh" href="https://github.com/wesambainnocent2401/vulnscan" target="_blank" rel="noopener">Source on GitHub</a>
   </div>
+</header>
 
-  <script src="/static/app.js" defer></script>
+<main class="wrap">
+  <section class="hero">
+    <h1>Find the weak spots in your website before attackers do.</h1>
+    <p class="lede">Enter a site you own. VulnScan checks its security settings, certificate, encryption, exposed files and open ports, then explains each problem and how to fix it.</p>
+    <form id="scanForm" class="scanbar" novalidate>
+      <label for="url" class="sr">Website address</label>
+      <input id="url" type="text" inputmode="url" placeholder="yoursite.com" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off">
+      <button type="submit" id="scanBtn" class="btn">Scan my site</button>
+    </form>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <noscript><p class="status error">VulnScan needs JavaScript to run scans.</p></noscript>
+  </section>
 
+  <section id="verify" class="panel" hidden>
+    <h2>Prove you own this site</h2>
+    <p>VulnScan only scans sites you control. Add a small file to your site so it can confirm that. Keep the file in place while you scan.</p>
+    <ol class="steps">
+      <li>Create a file named <b>vulnscan-verify.txt</b>
+        <button type="button" class="btn ghost small inline-copy" data-copy="vulnscan-verify.txt">Copy name</button>
+        in the root folder of your site.</li>
+      <li>Put only this code inside it, with nothing else:
+        <div class="token"><code id="token"></code>
+        <button type="button" class="btn ghost small" data-copy-from="token">Copy code</button></div></li>
+      <li>Deploy your site, then check the file is live: <a id="fileLink" href="#" target="_blank" rel="noopener"></a></li>
+    </ol>
+    <button type="button" id="verifyBtn" class="btn">Verify and scan</button>
+  </section>
+
+  <section id="loading" class="load" hidden aria-live="polite">
+    <h2>Scanning <span id="loadHost"></span></h2>
+    <div class="bar"><span></span></div>
+    <p>Checking the connection, certificate, encryption, headers, cookies, exposed files and ports. A scan usually takes under a minute, and the first one can take longer while the server wakes up. <b id="elapsed">0</b> seconds so far.</p>
+  </section>
+
+  <section id="report" hidden>
+    <div class="printhead">VulnScan security report</div>
+    <p class="meta" id="repMeta"></p>
+    <h2 id="repHeadline" tabindex="-1"></h2>
+    <p class="scoreline" id="repScoreLine"></p>
+    <div class="sevbar" id="sevbar" role="img"></div>
+    <ul class="legend" id="legend"></ul>
+    <p class="partial" id="partial" hidden></p>
+
+    <h3 class="part">What was scanned</h3>
+    <p class="partintro" id="checksIntro"></p>
+    <div id="checks" class="checks"></div>
+
+    <h3 class="part" id="findTitle">Findings</h3>
+    <div class="filters" id="filters"></div>
+    <div id="findings"></div>
+
+    <p class="note">This report comes from automated, passive checks and does not replace a full security audit. Fix critical and high problems first, then scan again to see your score improve.</p>
+    <div class="actions">
+      <button type="button" id="pdfBtn" class="btn">Save as PDF</button>
+      <button type="button" id="againBtn" class="btn ghost">Scan another site</button>
+    </div>
+  </section>
+
+  <section class="how">
+    <h2>What VulnScan checks</h2>
+    <ul>
+      <li>HTTPS, the redirect from HTTP, and the SSL certificate</li>
+      <li>Which TLS encryption versions the server accepts</li>
+      <li>Security headers, cookie flags and open CORS settings</li>
+      <li>Exposed files such as .env, .git and database backups</li>
+      <li>Risky open ports such as FTP, Telnet and databases (skipped on shared hosts like Vercel or Netlify)</li>
+    </ul>
+  </section>
+
+  <footer class="foot">
+    <p>Only scan sites you own. Every scan is logged and limited per hour.</p>
+    <p>Built by Wesamba Innocent, Computer Science student at Kibabii University.</p>
+  </footer>
+</main>
 </body>
 </html>
