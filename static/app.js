@@ -387,6 +387,12 @@
     $("url").focus();
   });
 
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("/sw.js").catch(function () {});
+    });
+  }
+
   window.addEventListener("beforeprint", function () {
     applyFilter("all");
     document.querySelectorAll(".finding, .check").forEach(function (row) { row.open = true; });
