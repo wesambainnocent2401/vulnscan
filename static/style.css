@@ -124,6 +124,10 @@ h3.part{font-weight:800;font-stretch:106%;font-size:1.25rem;letter-spacing:-.01e
 }
 
 .how{margin-top:3rem;padding-top:1.5rem;border-top:1px solid var(--rule)}
+.how.plain{margin-top:0;padding-top:0;border-top:0}
+.how.plain h2{margin-top:1.8rem}
+.how.plain h2:first-child{margin-top:0}
+.how p{max-width:62ch}
 .how ul{padding-left:1.2rem;margin:.5rem 0 0}
 .how li{margin:.25rem 0}
 .foot{margin:3rem 0 2rem;padding-top:1rem;border-top:1px solid var(--rule);color:var(--soft);font-size:.92rem}
