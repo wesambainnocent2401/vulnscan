@@ -46,15 +46,7 @@ Then open `http://localhost:5000` in your browser.
 
 ## Responsible use
 
-Only scan websites you own or have written permission to test. Scanning other people's sites without permission may be illegal. The author is not responsible for misuse.
-
-## What I learned
-
-[Write 3-4 lines: e.g. how security headers protect users, how port scanning works, and what challenges you faced]
-
-## Future improvements
-
-- [Add features you want next, e.g. Kiswahili support, security score A to F]
+Only scan websites you own or have written permission to test. Scanning other people's sites without permission may be illegal. The author is not responsible for misuse
 
 ## Author
 
