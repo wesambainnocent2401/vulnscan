@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "VulnScan - Website Security Check",
+  "short_name": "VulnScan",
+  "description": "Check websites you own for security weaknesses and learn how to fix them.",
+  "start_url": "/?source=app",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F2F4F6",
+  "theme_color": "#11233A",
+  "lang": "en",
+  "categories": ["security", "utilities"],
+  "icons": [
+    { "src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/static/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
