@@ -1,55 +1,105 @@
-# VulnScan
+🛡️ VulnScan
 
-A simple website security scanner that checks a site for common weaknesses and explains each one in plain language, with how attackers could abuse it and how to fix it.
+A defensive website security scanner that helps users identify common website security weaknesses and understand how to address them.
 
-**Live demo:** https://vulnscan-pryg.onrender.com/
+VulnScan checks selected security configurations and presents findings in plain language, including potential risks and recommended remediation steps.
 
-## What it checks
+Live Demo: https://vulnscan-pryg.onrender.com/
 
-- **Open ports**: finds exposed services such as FTP, Telnet, and databases
-- **Security headers**: HSTS, CSP, X-Frame-Options, and more
-- **HTTPS and SSL**: certificate validity and secure connection
-- **Exposed files**: sensitive paths such as `.env` and `/admin`
+🚀 Features
 
-## What makes it different
+- Open Ports: Identifies selected exposed network services.
+- Security Headers: Checks headers such as HSTS, CSP and X-Frame-Options.
+- HTTPS & SSL: Examines HTTPS configuration and SSL certificate validity.
+- Exposed Files: Checks selected paths that may unintentionally expose sensitive information.
+- Security Reports: Presents findings with explanations, potential impact and recommended fixes.
 
-- Plain-language explanations, not just technical output
-- A report for every finding: what it is, how it can be abused, and how to prevent it
-- Built for students and small site owners who are new to security
+💡 Project Goals
 
-## Screenshots
+VulnScan was created to make basic website security checks easier to understand, especially for students and small website owners.
 
-[Add 2-3 screenshots: the home page, a scan running, and a report]
+Its main goals are to:
 
-## How it works
+- Explain security findings in simple language.
+- Help users understand common website security weaknesses.
+- Provide practical remediation guidance.
+- Encourage responsible security testing.
 
-1. You enter a website address
-2. The Flask backend runs each check (ports, headers, SSL, files)
-3. Results are collected and shown as a report with fixes
+📸 Screenshots
 
-## Tech stack
+Homepage
 
-- Python and Flask (backend)
-- HTML, CSS, and JavaScript (frontend)
-- Hosted on Render
+"VulnScan Homepage" (assets/vulnscan-home.png)
 
-## Run it locally
+Scan Results
 
-```bash
+"VulnScan Results" (assets/vulnscan-results.png)
+
+Security Findings
+
+"VulnScan Findings" (assets/vulnscan-findings.png)
+
+⚙️ How It Works
+
+1. The user enters a website address.
+2. The Flask backend performs the selected security checks.
+3. The application collects the results.
+4. Findings are presented in a report with explanations and recommendations.
+
+🧰 Technology Stack
+
+Technology| Purpose
+Python| Backend programming
+Flask| Web application framework
+HTML| Page structure
+CSS| Styling and layout
+JavaScript| Frontend interactions
+Render| Application hosting
+
+💻 Run Locally
+
+Requirements
+
+- Python 3
+- Git
+- pip
+
+Installation
+
 git clone https://github.com/wesambainnocent2401/vulnscan.git
+
 cd vulnscan
+
 pip install -r requirements.txt
+
 python app.py
-```
 
-Then open `http://localhost:5000` in your browser.
+Open your browser and visit:
 
-## Responsible use
+http://localhost:5000
 
-Only scan websites you own or have written permission to test. Scanning other people's sites without permission may be illegal. The author is not responsible for misuse
+🔐 Responsible Use
 
-## Author
+VulnScan is intended for educational and defensive security purposes.
 
-**Wesamba Innocent**
-Computer Science student at Kibabii University, aiming for cybersecurity
-GitHub: [wesambainnocent2401](https://github.com/wesambainnocent2401)
+- Only scan websites you own or have explicit permission to test.
+- Do not use the application to access, disrupt or damage systems.
+- Respect applicable laws and website policies.
+
+VulnScan performs selected checks and does not guarantee that a website is completely secure. Its findings should be treated as indicators for further investigation, not a full security audit.
+
+👨‍💻 Author
+
+Wesamba Innocent
+
+Computer Science Student | Aspiring Cybersecurity Professional
+
+Interested in cybersecurity, web application security, system protection and building practical security tools.
+
+GitHub: "@wesambainnocent2401" (https://github.com/wesambainnocent2401)
+
+Portfolio: https://wesambainnocent.vercel.app
+
+---
+
+Think Like an Attacker. Defend Like a Professional.
